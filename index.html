@@ -189,7 +189,9 @@
     overflow:hidden;
     box-shadow:0 18px 45px rgba(0,0,0,.45);
     /* keep this layer's own GPU texture pixel-aligned so scaled/rotated
-       photo content doesn't get resampled soft */
+       photo content doesn't get resampled soft, and hint the compositor to
+       promote it to its own GPU layer ahead of the flip-leaf's rotation */
+    will-change:transform;
     transform:translateZ(0);
     -webkit-transform:translateZ(0);
   }
@@ -495,8 +497,11 @@ function buildFaceEl(pageIdx){
   // real page art already contains its own typography/branding, so it
   // renders full-bleed with no overlay chrome; only the placeholder
   // (no image yet) gets the number/section-name scaffolding.
+  // the cover (page 0) is the only page visible before any preloading
+  // finishes, so it gets fetch priority over the other 15 pages preloading
+  // in the background — everything else preloads at the same, default rate.
   const body = data.img
-    ? `<div class="p-media"><img class="p-img" src="${data.img}" alt="${data.kr}" decoding="sync" loading="eager"></div>`
+    ? `<div class="p-media"><img class="p-img" src="${data.img}" alt="${data.kr}" decoding="sync" loading="eager" fetchpriority="${pageIdx === 0 ? "high" : "auto"}"></div>`
     : `
       <div class="p-media"><div class="p-placeholder">이미지 준비중<br>IMAGE PLACEHOLDER</div></div>
       <div class="p-scrim top"></div>
@@ -854,7 +859,12 @@ function resetZoom(){
 }
 
 function toggleZoomAt(clientX, clientY){
-  if (animating) return;
+  // NOTE: deliberately does NOT bail out while `animating` is true. Since
+  // click-to-flip now fires on the first click with zero delay, the first
+  // click of a double-click already kicked off a page flip by the time the
+  // second click arrives — if this bailed out here, double-click-to-zoom
+  // would never fire at all while a flip is mid-animation (i.e. almost
+  // always, since flips take ~700ms and double-clicks land within ~300ms).
   const rect = spreadEl.getBoundingClientRect();
   setInstantTransform(false);
   if (scale > 1) {
@@ -868,23 +878,20 @@ function toggleZoomAt(clientX, clientY){
   updateZoomState();
 }
 
-// click-to-flip on the page slots needs to tell a single click from the
-// first half of a double-click before acting, otherwise the first click
-// would flip the page an instant before the double-tap-zoom fires.
-let clickTimer = null;
-const CLICK_DELAY = 230;
-
+// click-to-flip fires immediately — no artificial setTimeout delay before
+// acting, which used to make every single click feel like it was buffering.
+// Double-click-to-zoom is instead detected from the browser's own native
+// click count (MouseEvent.detail === 2 on the second click of a pair), which
+// costs zero extra latency for the (far more common) single-click flip.
+// Trade-off: a genuine double-click will have already fired one flip on its
+// first click before the second click zooms — an acceptable, rare quirk in
+// exchange for removing the delay from every normal page turn.
 function handleSlotClick(e, flipFn){
-  if (clickTimer) {
-    clearTimeout(clickTimer);
-    clickTimer = null;
+  if (e.detail >= 2) {
     toggleZoomAt(e.clientX, e.clientY);
     return;
   }
-  clickTimer = setTimeout(() => {
-    clickTimer = null;
-    if (scale <= 1) flipFn(); // page-turn gestures disabled while zoomed
-  }, CLICK_DELAY);
+  if (scale <= 1) flipFn(); // page-turn gestures disabled while zoomed
 }
 
 slotLeftEl.addEventListener("click", (e) => handleSlotClick(e, goPrev));
