@@ -148,6 +148,10 @@
   }
   .slot-left{ left:0; }
   .slot-right{ right:0; }
+  /* in solo/single mode both slots occupy the exact same box; an empty
+     slot must not intercept clicks meant for the other, filled slot
+     sitting at the same position underneath it */
+  .slot:empty{ pointer-events:none; }
 
   .slot-content{ position:absolute; inset:0; }
 
