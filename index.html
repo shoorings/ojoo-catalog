@@ -195,6 +195,21 @@
   }
   .face.back{ transform:rotateY(180deg) translateZ(0); }
 
+  /* dedicated closing/opening treatment for the last-spread <-> solo-last-page
+     transition ONLY — kept separate from the shared flip-leaf/rotateY
+     mechanism above so the two can never interfere with each other. */
+  .face.closing-out{
+    transition: opacity .45s ease, transform .45s ease;
+    opacity:0;
+    transform:translateX(28px) translateZ(0);
+    pointer-events:none;
+  }
+  .face.opening-in{
+    transition: opacity .45s ease, transform .45s ease;
+    opacity:0;
+    transform:translateX(28px) translateZ(0);
+  }
+
   /* gutter shadow near the spine-facing edge of each face */
   .face.left-edge::before, .face.right-edge::before{
     content:"";
@@ -440,10 +455,12 @@ const PAGES = [
   { kr:"연락처",                  en:"Contact",                                 img:"images/page16.png" },
 ];
 
-// pair pages into physical leaves (front/back of each sheet)
+// pair pages into physical leaves (front/back of each sheet). If PAGES.length
+// is odd, the trailing page has no partner — back stays null and it's shown
+// solo (see modeFor / goNext / goPrev) instead of leaving an empty right page.
 const LEAVES = [];
 for (let i = 0; i < PAGES.length; i += 2) {
-  LEAVES.push({ front: i, back: i + 1 }); // store PAGES indices
+  LEAVES.push({ front: i, back: i + 1 < PAGES.length ? i + 1 : null });
 }
 const total = LEAVES.length; // number of leaves (8 for 16 pages)
 let current = 0;   // leaves turned to the left stack (0..total)
@@ -513,17 +530,24 @@ faceEls.forEach((el) => {
   if (img && img.decode) img.decode().catch(() => {});
 });
 
-// appendChild on an existing node detaches it from its current parent first,
-// so this both places a face and removes it from wherever it was.
+// appendChild on an existing node detaches IT from its current parent, but
+// any OTHER face already sitting in `container` has to be evacuated first —
+// otherwise slots silently accumulate every page they've ever shown, stacked
+// on top of each other (a real bug: it's what made the last-page transition
+// look broken, since the "empty" right slot still had old pages piled up
+// underneath).
+function clearSlot(slotEl){
+  Array.from(slotEl.children).forEach((child) => facePool.appendChild(child));
+}
+
 function placeFace(pageIdx, container, edgeClass, flipSide){
   if (pageIdx == null || pageIdx >= PAGES.length) return;
   const face = faceEls[pageIdx];
+  Array.from(container.children).forEach((child) => {
+    if (child !== face) facePool.appendChild(child);
+  });
   face.className = "face" + (edgeClass ? ` ${edgeClass}` : "") + (flipSide ? ` ${flipSide}` : "");
   container.appendChild(face);
-}
-
-function clearSlot(slotEl){
-  if (slotEl.firstChild) facePool.appendChild(slotEl.firstChild);
 }
 
 function renderSlots(){
@@ -531,13 +555,39 @@ function renderSlots(){
   if (current < total) placeFace(LEAVES[current].front, slotRightEl, "left-edge");
 }
 
+// mode-spread only when BOTH sides have real content; a leaf with no back
+// (the odd trailing page) or the very first/last leaf count means solo/single.
 function modeFor(leafCount){
-  return (leafCount === 0 || leafCount === total) ? "mode-single" : "mode-spread";
+  const hasLeft = leafCount > 0 && LEAVES[leafCount - 1].back != null;
+  const hasRight = leafCount < total;
+  return (hasLeft && hasRight) ? "mode-spread" : "mode-single";
 }
 
 function setMode(mode){
   spreadEl.classList.remove("mode-single", "mode-spread");
   spreadEl.classList.add(mode);
+}
+
+// Runs the single<->spread width change as its OWN transition and calls
+// `then` once it finishes. Used ONLY by closeToSolo()/openFromSolo() below —
+// the general flip path changes width and rotation at the same time (the
+// original behavior), but that specific combination looked broken for the
+// last-page transition, so that one case gets its own dedicated fade
+// treatment instead of being folded back into the shared flip mechanism.
+function animateWidthChange(targetMode, then){
+  setMode(targetMode);
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    spreadEl.removeEventListener("transitionend", onEnd);
+    then();
+  };
+  const onEnd = (e) => {
+    if (e.target === spreadEl && e.propertyName === "width") finish();
+  };
+  spreadEl.addEventListener("transitionend", onEnd);
+  setTimeout(finish, 900);
 }
 
 function updateUI(){
@@ -588,29 +638,108 @@ function runFlip(el, fromDeg, toDeg, onDone){
   setTimeout(finish, 900);
 }
 
-function goNext(){
-  if (animating || current >= total) return;
-  if (scale > 1) resetZoom();
+// Special-cased, separate from the shared flip-leaf/rotateY mechanism:
+// the last spread's right page fades/slides out, then the box collapses to
+// show the final page solo — instead of trying to rotate it like a normal
+// page turn while ALSO resizing the box, which used to look broken.
+function closeToSolo(){
   animating = true;
   updateUI();
 
+  const leaf = LEAVES[current]; // current === total - 1 here
+  const rightFace = faceEls[leaf.front];
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    rightFace.removeEventListener("transitionend", onEnd);
+    rightFace.classList.remove("closing-out");
+    facePool.appendChild(rightFace);
+    placeFace(leaf.back, slotLeftEl, "right-edge");
+    animateWidthChange("mode-single", () => {
+      current = total;
+      animating = false;
+      updateUI();
+    });
+  };
+  const onEnd = (e) => { if (e.target === rightFace) finish(); };
+  rightFace.addEventListener("transitionend", onEnd);
+  setTimeout(finish, 700); // safety fallback
+
+  rightFace.classList.add("closing-out");
+}
+
+// Reverse of closeToSolo(): grow the box back to a spread first, then fade
+// the right page back in — the mirror image of the closing treatment above.
+function openFromSolo(){
+  animating = true;
+  updateUI();
+
+  const leaf = LEAVES[total - 1];
+  animateWidthChange("mode-spread", () => {
+    if (total - 1 > 0) placeFace(LEAVES[total - 2].back, slotLeftEl, "right-edge");
+    else clearSlot(slotLeftEl);
+    placeFace(leaf.front, slotRightEl, "left-edge");
+
+    const rightFace = faceEls[leaf.front];
+    rightFace.classList.add("opening-in");
+    void rightFace.offsetHeight; // commit the faded/offset starting state
+    requestAnimationFrame(() => {
+      rightFace.classList.remove("opening-in");
+    });
+
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      rightFace.removeEventListener("transitionend", onEnd);
+      current = total - 1;
+      animating = false;
+      updateUI();
+    };
+    const onEnd = (e) => { if (e.target === rightFace) finish(); };
+    rightFace.addEventListener("transitionend", onEnd);
+    setTimeout(finish, 700); // safety fallback
+  });
+}
+
+function goNext(){
+  if (animating || current >= total) return;
+  if (scale > 1) resetZoom();
+
   const leaf = LEAVES[current];
   const nextLeafCount = current + 1;
-  const nextMode = modeFor(nextLeafCount);
-  const targetMode = nextMode !== modeFor(current) ? nextMode : null;
+  // last leaf, normal (even) case: use the dedicated closing treatment
+  // instead of the shared rotateY flip.
+  if (nextLeafCount === total && leaf.back != null && modeFor(current) === "mode-spread") {
+    closeToSolo();
+    return;
+  }
+
+  animating = true;
+  updateUI();
 
   // build the flip leaf (pulls leaf.front out of slotRightEl, leaf.back out
   // of the pool) THEN immediately drop the page after it into slotRightEl —
   // both images are already decoded and in place before the animation starts.
   const el = buildFlipLeaf(leaf.front, leaf.back);
+  const nextMode = modeFor(nextLeafCount);
+  const targetMode = nextMode !== modeFor(current) ? nextMode : null;
   if (targetMode) setMode(targetMode);
   if (nextLeafCount < total) placeFace(LEAVES[nextLeafCount].front, slotRightEl, "left-edge");
   else clearSlot(slotRightEl);
 
   runFlip(el, 0, -180, () => {
     current = nextLeafCount;
-    placeFace(leaf.back, slotLeftEl, "right-edge");
-    facePool.appendChild(faceEls[leaf.front]);
+    if (leaf.back != null) {
+      placeFace(leaf.back, slotLeftEl, "right-edge");
+      facePool.appendChild(faceEls[leaf.front]);
+    } else {
+      // odd trailing page: no back face to reveal, so the front page itself
+      // becomes the solo display instead of being parked away.
+      placeFace(leaf.front, slotLeftEl, "right-edge");
+    }
     el.remove();
     setMode(modeFor(current));
     animating = false;
@@ -621,15 +750,22 @@ function goNext(){
 function goPrev(){
   if (animating || current <= 0) return;
   if (scale > 1) resetZoom();
+
+  const prevLeafCount = current - 1;
+  // reverse of the last-leaf case above: fade the right page back in
+  // instead of running it through the shared rotateY flip.
+  if (current === total && prevLeafCount === total - 1 && LEAVES[prevLeafCount].back != null) {
+    openFromSolo();
+    return;
+  }
+
   animating = true;
   updateUI();
 
-  const leaf = LEAVES[current - 1];
-  const prevLeafCount = current - 1;
+  const leaf = LEAVES[prevLeafCount];
+  const el = buildFlipLeaf(leaf.front, leaf.back);
   const prevMode = modeFor(prevLeafCount);
   const targetMode = prevMode !== modeFor(current) ? prevMode : null;
-
-  const el = buildFlipLeaf(leaf.front, leaf.back);
   if (targetMode) setMode(targetMode);
   if (prevLeafCount > 0) placeFace(LEAVES[prevLeafCount - 1].back, slotLeftEl, "right-edge");
   else clearSlot(slotLeftEl);
@@ -637,7 +773,7 @@ function goPrev(){
   runFlip(el, -180, 0, () => {
     current = prevLeafCount;
     placeFace(leaf.front, slotRightEl, "left-edge");
-    facePool.appendChild(faceEls[leaf.back]);
+    if (leaf.back != null) facePool.appendChild(faceEls[leaf.back]);
     el.remove();
     setMode(modeFor(current));
     animating = false;
