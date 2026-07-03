@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>오주산업 E-카탈로그 | OJOO INDUSTRIAL</title>
+<style>
+  :root{
+    --navy:#0B2545;
+    --navy-light:#16345f;
+    --sky:#38B6FF;
+    --sky-dim:#38B6FF33;
+    /* maximize the two-page spread inside the viewport while keeping the
+       A4 portrait ratio: capped by half the viewport width or the full
+       viewport height, whichever the aspect ratio hits first */
+    --page-w: min(50vw, calc(100vh / 1.41421));
+    --page-h: calc(var(--page-w) * 1.41421);
+  }
+
+  *{ box-sizing:border-box; margin:0; padding:0; }
+
+  img{
+    width:100%;
+    height:100%;
+    object-fit:contain;
+  }
+
+  html,body{
+    height:100%;
+    background: radial-gradient(circle at 50% 20%, #123a6b 0%, #081a33 55%, #050f1f 100%);
+    font-family: "Pretendard","Malgun Gothic","Segoe UI",sans-serif;
+    color:#fff;
+    overflow:hidden;
+  }
+
+  .app{
+    position:relative;
+    height:100%;
+  }
+
+  /* brand header now floats over the pages instead of taking up its own row */
+  .brand{
+    position:absolute;
+    top:14px; left:50%;
+    transform:translateX(-50%);
+    z-index:100;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    letter-spacing:.12em;
+    font-size:12px;
+    color:#cfe4ff;
+    text-transform:uppercase;
+    opacity:.85;
+    user-select:none;
+    pointer-events:none;
+    padding:6px 16px;
+    background:rgba(5,15,30,.4);
+    border-radius:999px;
+    backdrop-filter: blur(4px);
+  }
+  .brand .dot{
+    width:8px;height:8px;border-radius:50%;
+    background:var(--sky);
+    box-shadow:0 0 10px var(--sky);
+  }
+
+  .fs-btn{
+    position:absolute;
+    top:14px; right:14px;
+    z-index:110;
+    width:40px;height:40px;
+    border-radius:50%;
+    border:1px solid #3a5f92;
+    background:rgba(255,255,255,0.08);
+    backdrop-filter: blur(4px);
+    color:#eaf3ff;
+    font-size:17px;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+    transition:transform .18s ease, background .18s ease, box-shadow .18s ease;
+    user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .fs-btn:hover{
+    background: var(--sky);
+    color:var(--navy);
+    box-shadow:0 0 18px var(--sky-dim);
+  }
+  .fs-btn:active{ transform:scale(.92); }
+
+  .stage{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+
+  .nav-btn{
+    position:absolute;
+    top:50%;
+    margin-top:-24px; /* half of button height; keeps transform free for hover/active */
+    z-index:100;
+    width:48px;height:48px;
+    border-radius:50%;
+    border:1px solid #3a5f92;
+    background:rgba(255,255,255,0.1);
+    backdrop-filter: blur(4px);
+    color:#eaf3ff;
+    font-size:20px;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+    transition:transform .18s ease, background .18s ease, box-shadow .18s ease, opacity .18s ease;
+    user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .nav-btn.nav-prev{ left:16px; }
+  .nav-btn.nav-next{ right:16px; }
+  .nav-btn:hover:not(:disabled){
+    background: var(--sky);
+    color:var(--navy);
+    box-shadow:0 0 18px var(--sky-dim);
+    transform:translateY(-2px);
+  }
+  .nav-btn:active:not(:disabled){ transform:scale(.92); }
+  .nav-btn:disabled{ opacity:.25; cursor:default; }
+
+  /* the book itself: width animates between single-page and two-page-spread,
+     always centered by .stage's justify-content:center */
+  .spread{
+    position:relative;
+    height:var(--page-h);
+    width:var(--page-w);
+    perspective: 3200px;
+    transition: width .7s cubic-bezier(.45,.05,.18,1), transform .25s ease;
+    touch-action:none; /* pinch/pan/swipe are handled manually in JS */
+  }
+  .spread.mode-spread{ width:calc(var(--page-w) * 2); }
+  .spread.is-zoomed{ cursor:grab; }
+  .spread.is-zoomed.is-panning{ cursor:grabbing; }
+
+  .slot{
+    position:absolute;
+    top:0;
+    width:var(--page-w);
+    height:100%;
+  }
+  .slot-left{ left:0; }
+  .slot-right{ right:0; }
+
+  .slot-content{ position:absolute; inset:0; }
+
+  .spine{
+    position:absolute;
+    left:50%;
+    top:0; bottom:0;
+    width:22px;
+    margin-left:-11px;
+    background:linear-gradient(to right, transparent, rgba(0,0,0,.4), transparent);
+    pointer-events:none;
+    z-index:20;
+    opacity:0;
+    transition:opacity .5s ease;
+  }
+  .spread.mode-spread .spine{ opacity:1; }
+
+  .flip-leaf{
+    position:absolute;
+    top:0; right:0;
+    width:var(--page-w);
+    height:100%;
+    transform-style:preserve-3d;
+    -webkit-transform-style:preserve-3d;
+    transform-origin:left center;
+    transition:transform .7s cubic-bezier(.45,.05,.18,1);
+    z-index:50;
+    pointer-events:none;
+    will-change:transform;
+    backface-visibility:hidden;
+    -webkit-backface-visibility:hidden;
+  }
+
+  .face{
+    position:absolute;
+    inset:0;
+    backface-visibility:hidden;
+    -webkit-backface-visibility:hidden;
+    overflow:hidden;
+    box-shadow:0 18px 45px rgba(0,0,0,.45);
+    /* keep this layer's own GPU texture pixel-aligned so scaled/rotated
+       photo content doesn't get resampled soft */
+    transform:translateZ(0);
+    -webkit-transform:translateZ(0);
+  }
+  .face.back{ transform:rotateY(180deg) translateZ(0); }
+
+  /* gutter shadow near the spine-facing edge of each face */
+  .face.left-edge::before, .face.right-edge::before{
+    content:"";
+    position:absolute;
+    top:0; bottom:0;
+    width:36px;
+    pointer-events:none;
+    z-index:5;
+  }
+  .face.right-edge::before{
+    right:0;
+    background:linear-gradient(to left, rgba(0,0,0,.32), transparent);
+  }
+  .face.left-edge::before{
+    left:0;
+    background:linear-gradient(to right, rgba(0,0,0,.32), transparent);
+  }
+
+  .page-inner{
+    position:relative;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:
+      radial-gradient(circle at 85% 12%, var(--sky-dim), transparent 55%),
+      linear-gradient(155deg, var(--navy) 0%, var(--navy-light) 60%, #0d2c54 100%);
+    color:#eef4ff;
+  }
+
+  .page-inner.alt{
+    background:
+      radial-gradient(circle at 15% 88%, var(--sky-dim), transparent 55%),
+      linear-gradient(155deg, #0d2c54 0%, var(--navy-light) 45%, var(--navy) 100%);
+  }
+
+  /* image / placeholder fills the entire page (full-bleed) */
+  .p-media{ position:absolute; inset:0; z-index:1; }
+
+  .p-placeholder{
+    position:absolute; inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border:2px dashed rgba(255,255,255,.22);
+    background:rgba(255,255,255,.04);
+    font-size:13px;
+    color:#9fc3ee;
+    letter-spacing:.06em;
+    text-align:center;
+    line-height:1.6;
+  }
+
+  .p-img{
+    position:absolute; inset:0;
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    image-rendering:auto;
+    -ms-interpolation-mode:bicubic;
+  }
+
+  /* gradient scrims keep text legible over full-bleed media */
+  .p-scrim{
+    position:absolute; left:0; right:0;
+    z-index:2;
+    pointer-events:none;
+  }
+  .p-scrim.top{ top:0; height:30%; background:linear-gradient(to bottom, rgba(4,12,26,.8), transparent); }
+  .p-scrim.bottom{ bottom:0; height:34%; background:linear-gradient(to top, rgba(4,12,26,.82), transparent); }
+
+  .p-head{
+    position:absolute; top:0; left:0; right:0;
+    z-index:3;
+    padding:20px 22px 0;
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-start;
+    font-size:11px;
+    letter-spacing:.15em;
+    text-transform:uppercase;
+    color:#cfe4ff;
+  }
+
+  .p-num-badge{
+    font-size:11px;
+    border:1px solid var(--sky);
+    background:rgba(5,15,30,.45);
+    color:var(--sky);
+    padding:3px 9px;
+    border-radius:999px;
+    letter-spacing:.08em;
+  }
+
+  .p-center{
+    position:absolute; inset:0;
+    z-index:3;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    gap:10px;
+    pointer-events:none;
+  }
+
+  .p-num-big{
+    font-size:clamp(44px,12vw,96px);
+    font-weight:800;
+    line-height:1;
+    color:transparent;
+    -webkit-text-stroke:1.5px rgba(255,255,255,.55);
+    letter-spacing:.02em;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,.5));
+  }
+
+  .p-section-kr{
+    font-size:clamp(16px,3.4vw,26px);
+    font-weight:700;
+    color:#ffffff;
+    text-shadow:0 2px 10px rgba(0,0,0,.6);
+  }
+  .p-section-en{
+    font-size:11px;
+    letter-spacing:.2em;
+    text-transform:uppercase;
+    color:var(--sky);
+    text-shadow:0 2px 8px rgba(0,0,0,.6);
+  }
+
+  .p-foot{
+    position:absolute; bottom:0; left:0; right:0;
+    z-index:3;
+    padding:0 22px 18px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    font-size:9px;
+    letter-spacing:.1em;
+    color:#cfe4ff;
+  }
+
+  .p-foot .line{
+    flex:1;
+    height:1px;
+    margin:0 10px;
+    background:linear-gradient(to right, transparent, rgba(255,255,255,.4), transparent);
+  }
+
+  /* thin, fully transparent overlay bar: just page number + arrows */
+  .bottom-bar{
+    position:absolute;
+    left:0; right:0; bottom:0;
+    height:30px;
+    z-index:200;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:14px;
+    background:transparent;
+    user-select:none;
+    pointer-events:none;
+  }
+  .bottom-bar > *{ pointer-events:auto; }
+
+  .bar-nav{
+    width:24px;height:24px;
+    border:none;
+    background:transparent;
+    color:#eaf3ff;
+    opacity:.7;
+    font-size:12px;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+    transition:opacity .15s ease, transform .15s ease;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .bar-nav:hover:not(:disabled){ opacity:1; }
+  .bar-nav:active:not(:disabled){ transform:scale(.85); }
+  .bar-nav:disabled{ opacity:.2; cursor:default; }
+
+  .page-counter{
+    font-size:11px;
+    letter-spacing:.1em;
+    color:#bcd6f5;
+  }
+  .page-counter b{ color:#fff; font-weight:700; }
+
+  @media (max-width:560px){
+    .nav-btn{ width:40px;height:40px;font-size:17px;margin-top:-20px; }
+    .nav-btn.nav-prev{ left:8px; }
+    .nav-btn.nav-next{ right:8px; }
+    .fs-btn{ width:34px;height:34px;font-size:15px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="brand"><span class="dot"></span> OJOO INDUSTRIAL &nbsp;E-CATALOG</div>
+  <button class="fs-btn" id="fsBtn" aria-label="전체화면" title="전체화면">&#9974;</button>
+
+  <div class="stage">
+    <button class="nav-btn nav-prev" id="prevBtn" aria-label="이전 페이지">&#10094;</button>
+
+    <div class="spread mode-single" id="spread">
+      <div class="slot slot-left" id="slotLeft"></div>
+      <div class="spine"></div>
+      <div class="slot slot-right" id="slotRight"></div>
+    </div>
+
+    <button class="nav-btn nav-next" id="nextBtn" aria-label="다음 페이지">&#10095;</button>
+  </div>
+
+  <div class="bottom-bar">
+    <button class="bar-nav" id="barPrevBtn" aria-label="이전 페이지">&#10094;</button>
+    <div class="page-counter"><b id="curLabel">1</b> / <span id="totalNum">16</span></div>
+    <button class="bar-nav" id="barNextBtn" aria-label="다음 페이지">&#10095;</button>
+  </div>
+</div>
+
+<script>
+/*
+  페이지 데이터: 지금은 img 없이 번호+섹션명 플레이스홀더로 표시됩니다.
+  실제 이미지로 교체하려면 각 항목에 img: "images/page01.png" 처럼 경로만 넣어주면 됩니다.
+  총 페이지 수는 짝수여야 앞/뒤 표지를 포함한 스프레드 쌍이 깔끔하게 맞습니다.
+*/
+const PAGES = [
+  { kr:"표지",                    en:"Complete Type Ⅳ Plastic Liner Solutions", img:"images/page01.png" },
+  { kr:"소개 · 목차",              en:"Introduction & Contents",                 img:"images/page02.png" },
+  { kr:"인사말",                  en:"CEO Greeting",                            img:"images/page03.png" },
+  { kr:"회사 소개",                en:"About OJOO",                              img:"images/page04.png" },
+  { kr:"인증 및 수상",              en:"Certifications & Recognition",            img:"images/page05.png" },
+  { kr:"토탈 장비 솔루션",           en:"Total Equipment Solutions",               img:"images/page06.png" },
+  { kr:"적용 분야",                en:"Applications",                            img:"images/page07.png" },
+  { kr:"열융착 시스템",             en:"Heat Welding System",                     img:"images/page08.png" },
+  { kr:"열융착 시스템 사양",         en:"Heat Welding System — Specification",     img:"images/page09.png" },
+  { kr:"실링너트 조립기",           en:"Sealing Nut Assembly System",             img:"images/page10.png" },
+  { kr:"비드 제거기",              en:"Bead Removal System",                     img:"images/page11.png" },
+  { kr:"제원 측정기",              en:"Dimensional Inspection System",           img:"images/page12.png" },
+  { kr:"레이저 마킹기",             en:"Fiber Laser Marking System",              img:"images/page13.png" },
+  { kr:"관련 제품 · 실린더 파이프",   en:"Cylinder Pipe & Filament Winder",         img:"images/page14.png" },
+  { kr:"관련 제품 · 경화로",        en:"Curing Oven & Applications",              img:"images/page15.png" },
+  { kr:"연락처",                  en:"Contact",                                 img:"images/page16.png" },
+];
+
+// pair pages into physical leaves (front/back of each sheet)
+const LEAVES = [];
+for (let i = 0; i < PAGES.length; i += 2) {
+  LEAVES.push({ front: i, back: i + 1 }); // store PAGES indices
+}
+const total = LEAVES.length; // number of leaves (8 for 16 pages)
+let current = 0;   // leaves turned to the left stack (0..total)
+let animating = false;
+
+document.getElementById("totalNum").textContent = PAGES.length;
+
+const spreadEl = document.getElementById("spread");
+const slotLeftEl = document.getElementById("slotLeft");
+const slotRightEl = document.getElementById("slotRight");
+const prevBtn = document.getElementById("prevBtn");
+const nextBtn = document.getElementById("nextBtn");
+const barPrevBtn = document.getElementById("barPrevBtn");
+const barNextBtn = document.getElementById("barNextBtn");
+const curLabel = document.getElementById("curLabel");
+
+// Every page's face is built ONCE as a persistent DOM node and just moved
+// between containers (facePool <-> slots <-> the flip-leaf being animated).
+// Moving an existing node only reparents/repaints it — the browser never
+// re-decodes the image — so a page that's about to become visible can be
+// dropped into place before the flip animation starts instead of after it,
+// which is what used to make the right-hand page pop in late.
+const facePool = document.createElement("div");
+facePool.style.display = "none";
+document.body.appendChild(facePool);
+
+function buildFaceEl(pageIdx){
+  const data = PAGES[pageIdx];
+  const num = String(pageIdx + 1).padStart(2, "0");
+  const altClass = pageIdx % 2 === 1 ? "alt" : "";
+
+  // real page art already contains its own typography/branding, so it
+  // renders full-bleed with no overlay chrome; only the placeholder
+  // (no image yet) gets the number/section-name scaffolding.
+  const body = data.img
+    ? `<div class="p-media"><img class="p-img" src="${data.img}" alt="${data.kr}" decoding="sync" loading="eager"></div>`
+    : `
+      <div class="p-media"><div class="p-placeholder">이미지 준비중<br>IMAGE PLACEHOLDER</div></div>
+      <div class="p-scrim top"></div>
+      <div class="p-scrim bottom"></div>
+      <div class="p-head">
+        <span>OJOO INDUSTRIAL</span>
+        <span class="p-num-badge">P. ${num}</span>
+      </div>
+      <div class="p-center">
+        <div class="p-num-big">${num}</div>
+        <div class="p-section-kr">${data.kr}</div>
+        <div class="p-section-en">${data.en}</div>
+      </div>
+      <div class="p-foot">
+        <span>E-CATALOG</span>
+        <span class="line"></span>
+        <span>${num} / ${String(PAGES.length).padStart(2,"0")}</span>
+      </div>
+    `;
+
+  const face = document.createElement("div");
+  face.className = "face";
+  face.innerHTML = `<div class="page-inner ${altClass}">${body}</div>`;
+  return face;
+}
+
+const faceEls = PAGES.map((_, idx) => buildFaceEl(idx));
+faceEls.forEach((el) => {
+  facePool.appendChild(el);
+  const img = el.querySelector("img");
+  if (img && img.decode) img.decode().catch(() => {});
+});
+
+// appendChild on an existing node detaches it from its current parent first,
+// so this both places a face and removes it from wherever it was.
+function placeFace(pageIdx, container, edgeClass, flipSide){
+  if (pageIdx == null || pageIdx >= PAGES.length) return;
+  const face = faceEls[pageIdx];
+  face.className = "face" + (edgeClass ? ` ${edgeClass}` : "") + (flipSide ? ` ${flipSide}` : "");
+  container.appendChild(face);
+}
+
+function clearSlot(slotEl){
+  if (slotEl.firstChild) facePool.appendChild(slotEl.firstChild);
+}
+
+function renderSlots(){
+  if (current > 0) placeFace(LEAVES[current - 1].back, slotLeftEl, "right-edge");
+  if (current < total) placeFace(LEAVES[current].front, slotRightEl, "left-edge");
+}
+
+function modeFor(leafCount){
+  return (leafCount === 0 || leafCount === total) ? "mode-single" : "mode-spread";
+}
+
+function setMode(mode){
+  spreadEl.classList.remove("mode-single", "mode-spread");
+  spreadEl.classList.add(mode);
+}
+
+function updateUI(){
+  const label = current === 0
+    ? "1"
+    : current === total
+      ? String(PAGES.length)
+      : `${current * 2} - ${current * 2 + 1}`;
+  curLabel.textContent = label;
+  const atStart = current === 0 || animating;
+  const atEnd = current === total || animating;
+  prevBtn.disabled = atStart;
+  nextBtn.disabled = atEnd;
+  barPrevBtn.disabled = atStart;
+  barNextBtn.disabled = atEnd;
+}
+
+function buildFlipLeaf(frontIdx, backIdx){
+  const el = document.createElement("div");
+  el.className = "flip-leaf";
+  placeFace(frontIdx, el, "left-edge", "front");
+  placeFace(backIdx, el, "right-edge", "back");
+  return el;
+}
+
+function runFlip(el, fromDeg, toDeg, onDone){
+  spreadEl.appendChild(el);
+  el.style.transition = "none";
+  el.style.transform = `rotateY(${fromDeg}deg)`;
+  // force reflow so the browser registers the start angle before animating
+  void el.offsetHeight;
+
+  el.style.transition = "";
+  requestAnimationFrame(() => {
+    el.style.transform = `rotateY(${toDeg}deg)`;
+  });
+
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    onDone();
+  };
+  el.addEventListener("transitionend", (e) => {
+    if (e.propertyName === "transform") finish();
+  });
+  // safety fallback in case transitionend doesn't fire (e.g. tab backgrounded)
+  setTimeout(finish, 900);
+}
+
+function goNext(){
+  if (animating || current >= total) return;
+  if (scale > 1) resetZoom();
+  animating = true;
+  updateUI();
+
+  const leaf = LEAVES[current];
+  const nextLeafCount = current + 1;
+  const nextMode = modeFor(nextLeafCount);
+  const targetMode = nextMode !== modeFor(current) ? nextMode : null;
+
+  // build the flip leaf (pulls leaf.front out of slotRightEl, leaf.back out
+  // of the pool) THEN immediately drop the page after it into slotRightEl —
+  // both images are already decoded and in place before the animation starts.
+  const el = buildFlipLeaf(leaf.front, leaf.back);
+  if (targetMode) setMode(targetMode);
+  if (nextLeafCount < total) placeFace(LEAVES[nextLeafCount].front, slotRightEl, "left-edge");
+  else clearSlot(slotRightEl);
+
+  runFlip(el, 0, -180, () => {
+    current = nextLeafCount;
+    placeFace(leaf.back, slotLeftEl, "right-edge");
+    facePool.appendChild(faceEls[leaf.front]);
+    el.remove();
+    setMode(modeFor(current));
+    animating = false;
+    updateUI();
+  });
+}
+
+function goPrev(){
+  if (animating || current <= 0) return;
+  if (scale > 1) resetZoom();
+  animating = true;
+  updateUI();
+
+  const leaf = LEAVES[current - 1];
+  const prevLeafCount = current - 1;
+  const prevMode = modeFor(prevLeafCount);
+  const targetMode = prevMode !== modeFor(current) ? prevMode : null;
+
+  const el = buildFlipLeaf(leaf.front, leaf.back);
+  if (targetMode) setMode(targetMode);
+  if (prevLeafCount > 0) placeFace(LEAVES[prevLeafCount - 1].back, slotLeftEl, "right-edge");
+  else clearSlot(slotLeftEl);
+
+  runFlip(el, -180, 0, () => {
+    current = prevLeafCount;
+    placeFace(leaf.front, slotRightEl, "left-edge");
+    facePool.appendChild(faceEls[leaf.back]);
+    el.remove();
+    setMode(modeFor(current));
+    animating = false;
+    updateUI();
+  });
+}
+
+const fsBtn = document.getElementById("fsBtn");
+function toggleFullscreen(){
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen();
+  }
+}
+document.addEventListener("fullscreenchange", () => {
+  const isFs = !!document.fullscreenElement;
+  fsBtn.title = isFs ? "전체화면 종료" : "전체화면";
+  fsBtn.setAttribute("aria-label", fsBtn.title);
+});
+fsBtn.addEventListener("click", toggleFullscreen);
+
+prevBtn.addEventListener("click", goPrev);
+nextBtn.addEventListener("click", goNext);
+barPrevBtn.addEventListener("click", goPrev);
+barNextBtn.addEventListener("click", goNext);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") goNext();
+  if (e.key === "ArrowLeft") goPrev();
+  if (e.key === "Escape" && scale > 1) resetZoom();
+});
+
+/* ---------------------------------------------------------------------
+   Zoom & pan: pinch (touch), wheel (desktop), double-click/double-tap to
+   toggle 2x at the tapped point, and drag-to-pan while zoomed in. Page-turn
+   gestures (click/swipe) are disabled while zoomed; the nav buttons and
+   keyboard arrows remain available and just reset the zoom first.
+------------------------------------------------------------------------ */
+let scale = 1;
+let panX = 0, panY = 0;
+let originX = 50, originY = 50; // transform-origin, in percent
+const MIN_SCALE = 1;
+const MAX_SCALE = 4;
+
+function clamp(v, lo, hi){ return Math.min(hi, Math.max(lo, v)); }
+
+function clampPan(){
+  const w = spreadEl.offsetWidth * scale;
+  const h = spreadEl.offsetHeight * scale;
+  const maxX = Math.max(0, (w - spreadEl.offsetWidth) / 2 + 40);
+  const maxY = Math.max(0, (h - spreadEl.offsetHeight) / 2 + 40);
+  panX = clamp(panX, -maxX, maxX);
+  panY = clamp(panY, -maxY, maxY);
+}
+
+function applyZoomTransform(){
+  spreadEl.style.transformOrigin = `${originX}% ${originY}%`;
+  spreadEl.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+}
+
+function updateZoomState(){
+  spreadEl.classList.toggle("is-zoomed", scale > 1.01);
+}
+
+// suspend just the transform transition (leave the width transition, used by
+// the single/spread mode change, untouched) for continuous drag/pinch/wheel
+// updates; restore it (eased) for discrete snaps like the double-tap toggle.
+function setInstantTransform(instant){
+  spreadEl.style.transitionProperty = instant ? "width" : "";
+}
+
+function resetZoom(){
+  setInstantTransform(false);
+  scale = 1; panX = 0; panY = 0;
+  applyZoomTransform();
+  updateZoomState();
+}
+
+function toggleZoomAt(clientX, clientY){
+  if (animating) return;
+  const rect = spreadEl.getBoundingClientRect();
+  setInstantTransform(false);
+  if (scale > 1) {
+    scale = 1; panX = 0; panY = 0;
+  } else {
+    originX = clamp(((clientX - rect.left) / rect.width) * 100, 0, 100);
+    originY = clamp(((clientY - rect.top) / rect.height) * 100, 0, 100);
+    scale = 2; panX = 0; panY = 0;
+  }
+  applyZoomTransform();
+  updateZoomState();
+}
+
+// click-to-flip on the page slots needs to tell a single click from the
+// first half of a double-click before acting, otherwise the first click
+// would flip the page an instant before the double-tap-zoom fires.
+let clickTimer = null;
+const CLICK_DELAY = 230;
+
+function handleSlotClick(e, flipFn){
+  if (clickTimer) {
+    clearTimeout(clickTimer);
+    clickTimer = null;
+    toggleZoomAt(e.clientX, e.clientY);
+    return;
+  }
+  clickTimer = setTimeout(() => {
+    clickTimer = null;
+    if (scale <= 1) flipFn(); // page-turn gestures disabled while zoomed
+  }, CLICK_DELAY);
+}
+
+slotLeftEl.addEventListener("click", (e) => handleSlotClick(e, goPrev));
+slotRightEl.addEventListener("click", (e) => handleSlotClick(e, goNext));
+
+// desktop: wheel to zoom toward the cursor
+spreadEl.addEventListener("wheel", (e) => {
+  if (animating) return;
+  e.preventDefault();
+  const rect = spreadEl.getBoundingClientRect();
+  const factor = Math.exp(-e.deltaY * 0.001);
+  const newScale = clamp(scale * factor, MIN_SCALE, MAX_SCALE);
+  if (newScale === scale) return;
+  originX = clamp(((e.clientX - rect.left) / rect.width) * 100, 0, 100);
+  originY = clamp(((e.clientY - rect.top) / rect.height) * 100, 0, 100);
+  scale = newScale;
+  if (scale <= 1.001) { scale = 1; panX = 0; panY = 0; }
+  setInstantTransform(true);
+  applyZoomTransform();
+  updateZoomState();
+}, { passive: false });
+
+// desktop: drag-to-pan while zoomed
+let mouseDragging = false;
+let dragStartX = 0, dragStartY = 0, dragStartPanX = 0, dragStartPanY = 0;
+
+spreadEl.addEventListener("mousedown", (e) => {
+  if (scale <= 1) return;
+  mouseDragging = true;
+  dragStartX = e.clientX; dragStartY = e.clientY;
+  dragStartPanX = panX; dragStartPanY = panY;
+  spreadEl.classList.add("is-panning");
+});
+window.addEventListener("mousemove", (e) => {
+  if (!mouseDragging) return;
+  panX = dragStartPanX + (e.clientX - dragStartX);
+  panY = dragStartPanY + (e.clientY - dragStartY);
+  clampPan();
+  setInstantTransform(true);
+  applyZoomTransform();
+});
+window.addEventListener("mouseup", () => {
+  if (!mouseDragging) return;
+  mouseDragging = false;
+  spreadEl.classList.remove("is-panning");
+});
+
+// touch: swipe-to-turn, pinch-to-zoom, drag-to-pan while zoomed
+let touchStartX = 0;
+let touchStartY = 0;
+let isPanning = false;
+let pinchStartDist = null;
+let pinchStartScale = 1;
+
+function touchDist(t){
+  return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+}
+function touchMid(t){
+  return { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 };
+}
+
+spreadEl.addEventListener("touchstart", (e) => {
+  if (animating) return;
+  if (e.touches.length === 2) {
+    pinchStartDist = touchDist(e.touches);
+    pinchStartScale = scale;
+    const mid = touchMid(e.touches);
+    const rect = spreadEl.getBoundingClientRect();
+    originX = clamp(((mid.x - rect.left) / rect.width) * 100, 0, 100);
+    originY = clamp(((mid.y - rect.top) / rect.height) * 100, 0, 100);
+    setInstantTransform(true);
+    return;
+  }
+  if (e.touches.length === 1) {
+    if (scale > 1) {
+      isPanning = true;
+      dragStartX = e.touches[0].clientX; dragStartY = e.touches[0].clientY;
+      dragStartPanX = panX; dragStartPanY = panY;
+      return;
+    }
+    touchStartX = e.changedTouches[0].clientX;
+    touchStartY = e.changedTouches[0].clientY;
+  }
+}, { passive: true });
+
+spreadEl.addEventListener("touchmove", (e) => {
+  if (e.touches.length === 2 && pinchStartDist) {
+    e.preventDefault();
+    const dist = touchDist(e.touches);
+    scale = clamp(pinchStartScale * (dist / pinchStartDist), MIN_SCALE, MAX_SCALE);
+    applyZoomTransform();
+    updateZoomState();
+    return;
+  }
+  if (e.touches.length === 1 && isPanning) {
+    e.preventDefault();
+    panX = dragStartPanX + (e.touches[0].clientX - dragStartX);
+    panY = dragStartPanY + (e.touches[0].clientY - dragStartY);
+    clampPan();
+    applyZoomTransform();
+  }
+}, { passive: false });
+
+spreadEl.addEventListener("touchend", (e) => {
+  if (pinchStartDist !== null && e.touches.length < 2) {
+    pinchStartDist = null;
+    if (scale <= 1.02) resetZoom();
+  }
+  if (isPanning) {
+    if (e.touches.length === 0) isPanning = false;
+    return; // releasing a pan drag must not also trigger a swipe-turn
+  }
+  if (scale > 1 || e.touches.length > 0) return; // no swipe-to-turn while zoomed
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  const dy = e.changedTouches[0].clientY - touchStartY;
+  const threshold = 40;
+  if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy)) {
+    if (dx < 0) goNext();
+    else goPrev();
+  }
+}, { passive: true });
+
+renderSlots();
+updateUI();
+</script>
+
+</body>
+</html>
